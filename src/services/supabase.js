@@ -952,9 +952,24 @@ export async function getUsers() {
 // بالظبط زي ما كان.
 export async function getAttendanceLogs(logType = 'sunday_school') {
   if (isSupabaseConfigured()) {
-    const { data, error } = await supabase.from('attendance_logs').select('id, user_id, timestamp').eq('log_type', logType);
-    if (error) throw error;
-    return data || [];
+    // Supabase/PostgREST بيرجّع 1000 صف بس في الطلب الواحد (من غير ترتيب) —
+    // لما سجلات الحضور عدّت الألف، الحضور الجديد كان بيتسجل فعلاً بس مبيظهرش
+    // (فيظهر "غايب" وكأنه متسجلش). لذلك بنجيبها على صفحات ومرتبة بالأحدث.
+    const PAGE = 1000;
+    const all = [];
+    for (let from = 0; ; from += PAGE) {
+      const { data, error } = await supabase
+        .from('attendance_logs')
+        .select('id, user_id, timestamp')
+        .eq('log_type', logType)
+        .order('timestamp', { ascending: false })
+        .order('id', { ascending: false })
+        .range(from, from + PAGE - 1);
+      if (error) throw error;
+      all.push(...(data || []));
+      if (!data || data.length < PAGE) break;
+    }
+    return all;
   }
   return getMockData().attendance_logs.filter(l => (l.log_type || 'sunday_school') === logType);
 }
